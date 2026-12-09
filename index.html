@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sale</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sale">
+<meta name="theme-color" content="#2563eb">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:24px 18px}
+img.logo{width:84px;height:84px;border-radius:20px;margin-top:8px}
+h1{margin:12px 0 4px}p.sub{color:#94a3b8;margin:0 0 20px;text-align:center;font-size:14px}
+.modes{display:grid;gap:12px;width:100%;max-width:420px}
+button{border:0;border-radius:16px;padding:18px;font-size:18px;font-weight:700;color:#fff;cursor:pointer}
+.m{background:#2563eb}.s{background:#7c3aed}.l{background:#f59e0b}.r{background:#dc2626}
+button.on{outline:4px solid #fff}
+.stop{background:#334155;margin-top:12px;width:100%;max-width:420px}
+small.d{display:block;font-weight:400;font-size:13px;opacity:.9}
+#st{margin:18px 0 6px;font-weight:600;text-align:center}#sum{color:#60a5fa;font-size:22px;font-weight:800}
+#log{width:100%;max-width:420px;margin-top:12px}
+.row{background:#1e293b;border-radius:12px;padding:10px 14px;margin-bottom:8px;display:flex;justify-content:space-between}
+.foot{color:#64748b;font-size:12px;margin-top:20px;text-align:center}
+</style></head><body>
+<img class="logo" src="icon-192.png" alt="">
+<h1>Sale</h1><p class="sub">Fun-Simulator für Verkaufs-Mitteilungen (Demo mit Zufallsbeträgen)</p>
+<div class="modes">
+<button class="m" data-i="normal">Normal<small class="d">alle 1–2 Minuten</small></button>
+<button class="l" data-i="light">Leichter Rage<small class="d">alle 30 Sekunden</small></button>
+<button class="r" data-i="rage">RAGE<small class="d">alle paar Sekunden</small></button>
+<button class="s" data-i="second">Sekundentakt<small class="d">jede Sekunde</small></button>
+</div>
+<button class="stop" id="stop">Stopp</button>
+<div id="st">Gestoppt</div><div id="sum"></div><div id="log"></div>
+<div class="foot">Reine Demo – die Beträge sind zufällig und keine echten Verkäufe.<br>Mitteilungen kommen vom Server, auch bei gesperrtem Handy.</div>
+<script>
+const names={normal:'Normal',light:'Leichter Rage',rage:'RAGE',second:'Sekundentakt'};
+const st=document.getElementById('st');let reg=null,total=0;
+const b64=s=>{const p='='.repeat((4-s.length%4)%4),r=(s+p).replace(/-/g,'+').replace(/_/g,'/'),raw=atob(r);return Uint8Array.from([...raw].map(c=>c.charCodeAt(0)))};
+const fmt=n=>n.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+async function init(){
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)){st.textContent='Zum Home-Bildschirm hinzufügen (Teilen → "Zum Home-Bildschirm") und von dort öffnen.';return}
+ reg=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;
+ navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.amount){total+=e.data.amount;document.getElementById('sum').textContent='Summe: '+fmt(total);const r=document.createElement('div');r.className='row';r.innerHTML='<span>'+new Date().toLocaleTimeString('de-DE')+'</span><b>+'+fmt(e.data.amount)+'</b>';const l=document.getElementById('log');l.prepend(r);while(l.children.length>20)l.lastChild.remove()}});
+}
+async function sub(){
+ const perm=await Notification.requestPermission();if(perm!=='granted'){st.textContent='Mitteilungen nicht erlaubt (iOS-Einstellungen → Sale).';return null}
+ let s=await reg.pushManager.getSubscription();
+ if(!s){const {key}=await (await fetch('/vapid')).json();s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(key)})}
+ return s;
+}
+async function start(m){
+ if(!reg){st.textContent='Erst zum Home-Bildschirm hinzufügen und von dort öffnen.';return}
+ st.textContent='Verbinde …';
+ try{const s=await sub();if(!s)return;
+  await fetch('/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sub:s.toJSON(),mode:m})});
+  document.querySelectorAll('.modes button').forEach(b=>b.classList.toggle('on',b.dataset.i===m));
+  st.textContent='Läuft: '+names[m]+' – du kannst die App schließen';
+ }catch(e){st.textContent='Fehler: '+e.message}
+}
+async function stop(){
+ try{const s=reg&&await reg.pushManager.getSubscription();if(s)await fetch('/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:s.endpoint})})}catch(e){}
+ document.querySelectorAll('.modes button').forEach(b=>b.classList.remove('on'));st.textContent='Gestoppt';
+}
+document.querySelectorAll('.modes button').forEach(b=>b.onclick=()=>start(b.dataset.i));
+document.getElementById('stop').onclick=stop;
+init().catch(e=>st.textContent='Fehler: '+e.message);
+</script></body></html>
